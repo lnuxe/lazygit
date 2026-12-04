@@ -400,3 +400,36 @@ func TestColorSchemeTtyDoesntWaitForRepliesThatNeverCame(t *testing.T) {
 	test.feed("\x1b[?997;1n")
 	assertDoneWaiting(t, done)
 }
+
+// The terminal must not report while another program owns it: a report that
+// arrives then reaches that program as if it were typed (#6191).
+func TestColorSchemeTtySuspendsReports(t *testing.T) {
+	test := newColorSchemeTtyTest("")
+
+	assert.NoError(t, test.tty.Start())
+	test.fake.takeWritten()
+	test.feed("\x1b[?997;1n\x1b]11;rgb:0000/0000/0000\a")
+
+	test.tty.suspendReports()
+	assert.Equal(t, disableColorSchemeReports, test.fake.takeWritten())
+
+	test.tty.onFocusGained()
+	assert.Equal(t, "", test.fake.takeWritten(), "nothing is written while the reports are off")
+
+	// The scheme may have changed while we weren't looking
+	test.tty.resumeReports()
+	assert.Equal(t, enableColorSchemeReports+requestColorScheme+requestBackgroundColor, test.fake.takeWritten())
+}
+
+func TestColorSchemeTtySuspendWithoutReports(t *testing.T) {
+	test := newColorSchemeTtyTest("WezTerm")
+
+	assert.NoError(t, test.tty.Start())
+	test.fake.takeWritten()
+
+	test.tty.suspendReports()
+	assert.Equal(t, "", test.fake.takeWritten(), "reports were never turned on")
+
+	test.tty.resumeReports()
+	assert.Equal(t, requestBackgroundColor, test.fake.takeWritten(), "it asks again for the one thing it does query")
+}

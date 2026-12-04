@@ -166,6 +166,14 @@ func (self *colorSchemeTty) Start() error {
 	self.mutex.Lock()
 	defer self.mutex.Unlock()
 
+	self.startLocked()
+
+	return nil
+}
+
+// startLocked turns the reports on and asks again, because the scheme may have
+// changed while they were off.
+func (self *colorSchemeTty) startLocked() {
 	self.started = true
 	self.writeLocked(self.queries)
 	if strings.Contains(self.queries, requestBackgroundColor) {
@@ -174,8 +182,36 @@ func (self *colorSchemeTty) Start() error {
 	if strings.Contains(self.queries, requestColorScheme) {
 		self.colorSchemeRequested = true
 	}
+}
 
-	return nil
+// suspendReports stops the terminal from sending reports without stopping the
+// tty, which tcell does on its own when it hands the terminal to another
+// program. A report that arrives while that program owns the terminal reaches
+// it as if it were typed, the same reason waitForReplies exists.
+func (self *colorSchemeTty) suspendReports() {
+	self.mutex.Lock()
+	defer self.mutex.Unlock()
+
+	if !self.started {
+		return
+	}
+
+	if strings.Contains(self.queries, enableColorSchemeReports) {
+		self.writeLocked(disableColorSchemeReports)
+	}
+	self.started = false
+}
+
+// resumeReports turns the reports back on once the terminal is ours again.
+func (self *colorSchemeTty) resumeReports() {
+	self.mutex.Lock()
+	defer self.mutex.Unlock()
+
+	if self.started {
+		return
+	}
+
+	self.startLocked()
 }
 
 // waitForReplies waits until the terminal has answered what we asked it, but
@@ -207,14 +243,7 @@ func (self *colorSchemeTty) awaitingRepliesLocked() bool {
 }
 
 func (self *colorSchemeTty) Stop() error {
-	self.mutex.Lock()
-	// Otherwise, the program we hand the terminal to would receive the reports
-	// as if they were typed
-	if strings.Contains(self.queries, enableColorSchemeReports) {
-		self.writeLocked(disableColorSchemeReports)
-	}
-	self.started = false
-	self.mutex.Unlock()
+	self.suspendReports()
 
 	return self.Tty.Stop()
 }

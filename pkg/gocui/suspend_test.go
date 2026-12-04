@@ -78,3 +78,32 @@ func TestSuspendClearsLineFlashes(t *testing.T) {
 	assert.Equal(t, -1, v.lineFlashY)
 	assert.NoError(t, g.Resume())
 }
+
+// A report that arrives while another program owns the terminal reaches it as
+// if it were typed, so suspending must turn the reports off, and resuming must
+// turn them back on and ask again because the scheme may have changed (#6191).
+func TestSuspendStopsColorSchemeReports(t *testing.T) {
+	g, err := NewGui(NewGuiOpts{
+		OutputMode: OutputNormal,
+		Headless:   true,
+		Width:      80,
+		Height:     24,
+	})
+	assert.NoError(t, err)
+
+	fake := &fakeTty{}
+	tty := &colorSchemeTty{Tty: fake, queries: colorSchemeQueries("xterm-256color", "", "")}
+	assert.NoError(t, tty.Start())
+	fake.takeWritten()
+	g.colorSchemeTty = tty
+
+	assert.NoError(t, g.Suspend())
+	assert.Equal(t, disableColorSchemeReports, fake.takeWritten(),
+		"the program we hand the terminal to would receive the reports as if they were typed")
+
+	assert.NoError(t, g.Resume())
+	assert.Equal(t, enableColorSchemeReports+requestColorScheme+requestBackgroundColor, fake.takeWritten(),
+		"anything may have changed while we were suspended, so ask again")
+
+	g.Close()
+}

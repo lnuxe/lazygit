@@ -2318,7 +2318,14 @@ func (g *Gui) Suspend() error {
 	}
 	g.suspended = true
 
+	if g.colorSchemeTty != nil {
+		g.colorSchemeTty.suspendReports()
+	}
+
 	if err := g.screen.Suspend(); err != nil {
+		if g.colorSchemeTty != nil {
+			g.colorSchemeTty.resumeReports()
+		}
 		g.suspended = false
 		return err
 	}
@@ -2336,6 +2343,10 @@ func (g *Gui) Resume() error {
 
 	if err := g.screen.Resume(); err != nil {
 		return err
+	}
+
+	if g.colorSchemeTty != nil {
+		g.colorSchemeTty.resumeReports()
 	}
 
 	g.suspended = false
